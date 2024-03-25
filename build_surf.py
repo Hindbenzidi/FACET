@@ -33,11 +33,13 @@ miller_indices_list = [
 ]
 
 # Loop through the Miller indices and create each slab
-for i, miller_indices in enumerate(miller_indices_list, start=1):
+for miller_indices in miller_indices_list:
     slab = surface(bulk, miller_indices, slab_size)
     slab.center(vacuum=vacuum, axis=2)
-    # Save the slab to a new file, each with a unique identifier
-    output_filename = f'slab_{i}_{slab_size}layers_{vacuum}Ang.vasp'
+    # Format Miller indices as a string for the filename
+    indices_str = ''.join(map(str, miller_indices))
+    output_filename = f'slab_{indices_str}.vasp'
     write(output_filename, slab)
 
 print("Slab generation complete.")
+
