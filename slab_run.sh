@@ -1,34 +1,106 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-# List of slab files
-slab_files=("slab_001.vasp" "slab_010.vasp" "slab_011.vasp" "slab_100.vasp" "slab_101.vasp" "slab_110.vasp" "slab_111.vasp")
+usage() {
+    cat <<'EOF'
+Usage: ./slab_run.sh [--dry-run] SLABS_DIR COMMAND [ARGS...]
 
-# Input files to be copied into each folder
-input_files=("INCAR" "KPOINTS" "POTCAR" "run.sh")
+Prepare each generated slab directory under SLABS_DIR and optionally run a
+calculation in it.
 
-# Prompt the user for the command to run the calculation
-read -p "Please enter the command to run the calculation (e.g., bash run.sh): " run_command
+  SLABS_DIR        Directory containing generated POSCAR directories (for
+                   example ase_surfaces_hkl1)
+  COMMAND [ARGS]   Command executed inside each slab directory, for example:
+                   ./slab_run.sh ase_surfaces_hkl1 bash run.sh
 
-# Create folders, move files, rename slab files, and run calculations
-for slab_file in "${slab_files[@]}"; do
-    # Extract the slab name without extension
-    slab_name="${slab_file%.vasp}"
-    
-    # Create a folder with the slab name
-    mkdir -p "$slab_name"
-    
-    # Copy input files into the folder
-    for input_file in "${input_files[@]}"; do
-        cp "$input_file" "$slab_name/"
-    done
-    
-    # Move and rename the slab file to POSCAR within the folder
-    cp "$slab_file" "$slab_name/POSCAR"
-    
-    # Change to the folder and run the calculation
-    cd "$slab_name"
-    $run_command
-    cd ..
+The script copies INCAR, KPOINTS, and run.sh from the current directory into
+each slab directory. It NEVER creates or copies POTCAR: place the required
+POTCAR in every calculation directory yourself before running. Use --dry-run
+to print the planned actions without modifying or running anything.
+EOF
+}
+
+dry_run=0
+while (( $# > 0 )); do
+    case "$1" in
+        --dry-run)
+            dry_run=1
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --)
+            shift
+            break
+            ;;
+        -*)
+            echo "Error: unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+        *)
+            break
+            ;;
+    esac
 done
 
-echo "All calculations have been submitted."
+if (( $# < 2 )); then
+    usage >&2
+    exit 2
+fi
+
+slabs_dir="$1"
+shift
+run_command=("$@")
+
+required_files=("INCAR" "KPOINTS" "run.sh")
+for file in "${required_files[@]}"; do
+    if [[ ! -f "$file" ]]; then
+        echo "Error: required template file not found in $(pwd): $file" >&2
+        exit 1
+    fi
+done
+
+if [[ ! -d "$slabs_dir" ]]; then
+    echo "Error: slab directory not found: $slabs_dir" >&2
+    exit 1
+fi
+
+mapfile -d '' poscar_files < <(find "$slabs_dir" -type f -name POSCAR -print0 | sort -z)
+if (( ${#poscar_files[@]} == 0 )); then
+    echo "Error: no POSCAR files found under $slabs_dir" >&2
+    exit 1
+fi
+
+for poscar in "${poscar_files[@]}"; do
+    slab_dir="$(dirname -- "$poscar")"
+
+    if (( dry_run )); then
+        printf '[dry-run] copy %s to %s\n' "${required_files[*]}" "$slab_dir"
+        printf '[dry-run] require user-provided POTCAR in %s\n' "$slab_dir"
+        printf '[dry-run] (cd %q &&' "$slab_dir"
+        printf ' %q' "${run_command[@]}"
+        printf ')\n'
+        continue
+    fi
+
+    for file in "${required_files[@]}"; do
+        cp -- "$file" "$slab_dir/$file"
+    done
+
+    if [[ ! -f "$slab_dir/POTCAR" ]]; then
+        echo "Error: POTCAR is missing in $slab_dir. This script does not create or copy POTCAR; place the required POTCAR there yourself before running." >&2
+        exit 1
+    fi
+
+    echo "Running in $slab_dir: ${run_command[*]}"
+    (cd "$slab_dir" && "${run_command[@]}")
+done
+
+if (( dry_run )); then
+    echo "Dry run complete; no files were modified or calculations run."
+else
+    echo "All slab calculations finished."
+fi

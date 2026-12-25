@@ -2,3 +2,19 @@ __pycache__/
 *.pyc
 *.bak
 .codex
+
+# Packaging and test/build caches
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Generated calculations / outputs
+ase_surfaces_hkl1/
