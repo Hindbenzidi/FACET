@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Added `facet.wulff.wulff_cluster()` to build finite Wulff clusters from
+  user-supplied surface energies via ASE's Wulff construction.
+- Added a reproducible README figure generator with Miller-index, slab-anatomy,
+  surface-termination, and Wulff-morphology illustrations generated from FACET
+  and ASE structures.
+
 ## 0.3.0
 
 - Renamed the project to FACET (Crystallographic Surface Generation Toolkit).
