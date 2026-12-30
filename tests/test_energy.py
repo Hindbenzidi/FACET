@@ -4,7 +4,7 @@ import pytest
 from ase import Atoms
 from ase.io import write
 
-from slabgen.energy import (
+from facet.energy import (
     EV_A2_TO_MJ_M2,
     analyze_slab_directories,
     calculate_surface_energy,
@@ -253,7 +253,7 @@ def test_plot_surface_energies(tmp_path):
         import matplotlib  # noqa: F401
     except Exception as exc:
         pytest.skip(f"matplotlib unavailable: {exc}")
-    from slabgen.energy import plot_surface_energies
+    from facet.energy import plot_surface_energies
 
     rows = [
         {

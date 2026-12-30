@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from slabgen.cli import main
+from facet.cli import main
 
 
 def test_cli_single_hkl(cu_poscar, tmp_path, capsys):

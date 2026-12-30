@@ -3,14 +3,14 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "material-science-slab-generator"
+name = "facet"
 version = "0.2.0"
-description = "ASE-based crystallographic slab generator with VASP selective dynamics and surface-energy analysis"
+description = "Crystallographic Surface Generation Toolkit"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Hind Benzidi" }]
-keywords = ["materials science", "ASE", "slab", "Miller indices", "VASP", "surface energy"]
+keywords = ["materials science", "crystallography", "ASE", "slab", "Miller indices", "VASP", "surface energy"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Science/Research",
@@ -35,17 +35,17 @@ test = ["pytest>=7.0"]
 dev = ["pytest>=7.0", "ruff>=0.4"]
 
 [project.scripts]
-slabgen = "slabgen.cli:main"
-slabgen-energy = "slabgen.energy:main"
-slabgen-mcp = "slabgen.mcp_server:main"
+facet = "facet.cli:main"
+facet-energy = "facet.energy:main"
+facet-mcp = "facet.mcp_server:main"
 
 [project.urls]
-Homepage = "https://github.com/Hindbenzidi/material-science-slab-generator"
-Repository = "https://github.com/Hindbenzidi/material-science-slab-generator"
-Issues = "https://github.com/Hindbenzidi/material-science-slab-generator/issues"
+Homepage = "https://github.com/Hindbenzidi/FACET"
+Repository = "https://github.com/Hindbenzidi/FACET"
+Issues = "https://github.com/Hindbenzidi/FACET/issues"
 
 [tool.setuptools.packages.find]
-include = ["slabgen*"]
+include = ["facet*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

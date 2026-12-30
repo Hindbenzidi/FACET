@@ -318,7 +318,7 @@ def plot_surface_energies(
         import matplotlib.pyplot as plt
     except ImportError as exc:
         raise ImportError(
-            "Plotting requires matplotlib; install slabgen[analysis] or "
+            "Plotting requires matplotlib; install facet[analysis] or "
             "pip install matplotlib"
         ) from exc
 

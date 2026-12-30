@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from ase.io import read, write
 
-from slabgen.core import (
+from facet.core import (
     ConfigError,
     GenerateConfig,
     InputStructureError,
@@ -14,7 +14,7 @@ from slabgen.core import (
     inspect_structure,
     read_bulk,
 )
-from slabgen.hkl import hkl_label
+from facet.hkl import hkl_label
 
 
 def _config(**overrides):
@@ -62,7 +62,7 @@ def test_generate_single_surface_and_metadata(cu_poscar, tmp_path):
     assert summary["hkl"] == [1, 1, 0]
     assert summary["natoms"] == len(read(slab_dir / "POSCAR"))
     assert summary["ase_version"]
-    assert summary["slabgen_version"]
+    assert summary["facet_version"]
     assert summary["input_sha256"] == result.manifest["input_sha256"]
     assert summary["selective_dynamics"]["relaxed_layers"] == 1
     assert summary["selective_dynamics"]["fixed_layers"] == 2

@@ -30,7 +30,7 @@ from .hkl import (
 
 
 def _allowed_output_roots() -> List[Path]:
-    raw = os.environ.get("SLABGEN_MCP_OUTPUT_ROOTS", "").strip()
+    raw = os.environ.get("FACET_MCP_OUTPUT_ROOTS", "").strip()
     if raw:
         roots = [
             Path(part).expanduser().resolve()
@@ -53,7 +53,7 @@ def _ensure_allowed_output_dir(output_dir: str | Path) -> Path:
     root_list = os.pathsep.join(str(root) for root in roots)
     raise ValueError(
         f"Output directory {resolved} is outside allowed MCP output roots "
-        f"({root_list}). Set SLABGEN_MCP_OUTPUT_ROOTS to permit another location."
+        f"({root_list}). Set FACET_MCP_OUTPUT_ROOTS to permit another location."
     )
 
 
@@ -96,7 +96,7 @@ def mcp_generate_slabs(
     ``hkls`` accepts compact tokens, triplets, or families, e.g.
     ``["211", "-111", "{110}"]``. If omitted, the seven preset HKLs are used.
     When ``dry_run=False`` the output directory must be inside an allowed root
-    (current working directory by default or SLABGEN_MCP_OUTPUT_ROOTS).
+    (current working directory by default or FACET_MCP_OUTPUT_ROOTS).
     """
     if hkls is None:
         spec = ",".join(hkl_label(hkl) for hkl in PRESET_HKLS)
@@ -134,7 +134,7 @@ def mcp_generate_slabs(
     )
 
     return {
-        "slabgen_version": __version__,
+        "facet_version": __version__,
         "output_dir": str(result.output_dir),
         "dry_run": result.dry_run,
         "committed": result.committed,
@@ -223,11 +223,11 @@ def create_server():
         except ImportError as exc:
             raise ImportError(
                 "MCP support requires the optional 'mcp' package. "
-                "Install with: pip install 'slabgen[mcp]'"
+                "Install with: pip install 'facet[mcp]'"
             ) from exc
 
     server = ServerClass(
-        "slabgen",
+        "facet",
         instructions=(
             "Generate ASE slabs and inspect structures. Generation defaults "
             "to dry_run=True; writes are restricted to allowed roots. "

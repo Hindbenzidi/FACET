@@ -1,8 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Renamed the project to FACET (Crystallographic Surface Generation Toolkit).
+
 ## 0.2.0
 
-- Consolidated slab-building logic into the `slabgen` package and CLI.
+- Consolidated slab-building logic into the `facet` package and CLI.
 - Fixed interactive parsing of positive triplets such as `2,1,1`.
 - Added collision-free labels for multi-digit Miller indices.
 - Added strict input/config validation, dry runs, overwrite protection, and

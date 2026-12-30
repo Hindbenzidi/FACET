@@ -425,7 +425,7 @@ def finish_and_write_slab(
             ase_write(str(write_dir / "slab.cif"), atoms)
 
     summary: Dict[str, Any] = {
-        "slabgen_version": __version__,
+        "facet_version": __version__,
         "ase_version": ase.__version__,
         "input_path": str(input_path) if input_path is not None else None,
         "input_sha256": input_sha256,
@@ -770,7 +770,7 @@ def generate_slabs(
                 progress(f"Failed {format_hkl(hkl)}: {exc}")
 
         manifest: Dict[str, Any] = {
-            "slabgen_version": __version__,
+            "facet_version": __version__,
             "ase_version": ase.__version__,
             "input_path": str(resolved_input) if resolved_input else None,
             "input_sha256": input_sha256,

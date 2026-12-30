@@ -3,7 +3,7 @@
 
 The old fixed surface list is replaced by the unified generator, which keeps
 the same preset surfaces (001 through 111) and now writes the standard output
-layout. Prefer ``surface_hkl_selector.py`` or the ``slabgen`` command.
+layout. Prefer ``surface_hkl_selector.py`` or the ``facet`` command.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 import sys
 from typing import List
 
-from slabgen.cli import main
+from facet.cli import main
 
 _MODE_FLAGS = {"--hkl", "--hkls", "--all", "-h", "--help", "--version"}
 

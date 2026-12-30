@@ -1,9 +1,11 @@
-# material-science-slab-generator
+# FACET
+
+Crystallographic Surface Generation Toolkit
 
 ASE-based slab generation and surface-energy analysis for materials-science
 workflows, with VASP-ready POSCAR output and selective dynamics.
 
-The project provides one tested Python package, `slabgen`, plus thin
+The project provides one tested Python package, `facet`, plus thin
 compatibility wrappers for the original scripts.
 
 ## Features
@@ -45,32 +47,32 @@ python -m pip install -e .
 python -m pip install -e ".[analysis,mcp]"
 ```
 
-Without installing, run from the repository root with `python -m slabgen` or
+Without installing, run from the repository root with `python -m facet` or
 with the compatibility scripts such as `python surface_hkl_selector.py`.
 
 ## Slab generation
 
 ```bash
 # Interactive selection from POSCAR in the current directory
-slabgen
+facet
 
 # One surface, non-interactive
-slabgen POSCAR --hkl 2 1 1 --layers 6 --vacuum 15
+facet POSCAR --hkl 2 1 1 --layers 6 --vacuum 15
 
 # Mixed selection with a family: negative index and {110}
-slabgen POSCAR --hkls "-1 1 0,{110}" --layers 4 -o slabs
+facet POSCAR --hkls "-1 1 0,{110}" --layers 4 -o slabs
 
 # All seven presets
-slabgen POSCAR --all --layers 4 -o ase_surfaces_hkl1
+facet POSCAR --all --layers 4 -o ase_surfaces_hkl1
 
 # Preview without writing anything
-slabgen POSCAR --hkl 1 1 1 --dry-run
+facet POSCAR --hkl 1 1 1 --dry-run
 
 # Replace an existing non-empty output directory
-slabgen POSCAR --hkl 1 1 1 -o slabs --force
+facet POSCAR --hkl 1 1 1 -o slabs --force
 ```
 
-From source, `python -m slabgen ...` and `python surface_hkl_selector.py ...`
+From source, `python -m facet ...` and `python surface_hkl_selector.py ...`
 provide the same interface.
 
 ### HKL syntax
@@ -173,20 +175,20 @@ accepted as output directories.
 Use the rewritten analysis module or its compatibility wrapper:
 
 ```bash
-slabgen-energy ./calculations \
+facet-energy ./calculations \
   --bulk bulk/POSCAR \
   --bulk-outcar bulk/OUTCAR \
   --csv results.csv \
   --json results.json
 
 # Optional plot (requires matplotlib extra)
-slabgen-energy ./calculations \
+facet-energy ./calculations \
   --bulk bulk/POSCAR \
   --bulk-energy -123.456 \
   --plot surface_energies.svg
 
 # Non-stoichiometric slabs using chemical potentials in eV
-slabgen-energy ./calculations \
+facet-energy ./calculations \
   --bulk bulk/POSCAR \
   --chemical-potential Cu=-4.0 \
   --chemical-potential Au=-5.0
@@ -237,7 +239,7 @@ before a real run. It refuses to run if a directory is missing `POTCAR`.
 ## Python API
 
 ```python
-from slabgen.core import GenerateConfig, generate_slabs, read_bulk
+from facet.core import GenerateConfig, generate_slabs, read_bulk
 
 bulk = read_bulk("POSCAR")
 config = GenerateConfig(layers=4, vacuum=15.0, relax_top_layers=2)
@@ -260,7 +262,7 @@ Install the extra and launch over stdio:
 
 ```bash
 python -m pip install -e ".[mcp]"
-slabgen-mcp
+facet-mcp
 ```
 
 Tools:
@@ -275,7 +277,7 @@ Safety defaults:
 
 - `generate_slabs` defaults to `dry_run=True`; pass `dry_run=False` to write.
 - Writes are restricted to the server's current working directory by default.
-  Set `SLABGEN_MCP_OUTPUT_ROOTS` to a `os.pathsep`-separated list of allowed
+  Set `FACET_MCP_OUTPUT_ROOTS` to a `os.pathsep`-separated list of allowed
   roots (for example, one or more project directories).
 - The MCP server never executes shell commands, Slurm jobs, or VASP, and never
   creates or copies `POTCAR`.
@@ -285,12 +287,12 @@ Safety defaults:
 ## Compatibility wrappers
 
 - `surface_hkl_selector.py` — preferred original entry point; delegates to
-  `slabgen.cli.main`.
+  `facet.cli.main`.
 - `surface_hkl_generator.py` — legacy wrapper; defaults to all seven presets
   when no mode is supplied.
 - `build_surf.py` — legacy wrapper around the same unified generator; the old
   fixed-list implementation is retired.
-- `Esurf.py` — compatibility wrapper for `slabgen.energy.main`.
+- `Esurf.py` — compatibility wrapper for `facet.energy.main`.
 
 ## Development
 

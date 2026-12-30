@@ -5,7 +5,7 @@ import pytest
 from ase import Atoms
 from ase.io import write
 
-from slabgen.mcp_server import (
+from facet.mcp_server import (
     mcp_calculate_surface_energy,
     mcp_generate_slabs,
     mcp_inspect_structure,
@@ -22,7 +22,7 @@ def test_mcp_list_surfaces():
 
 def test_create_server_when_mcp_installed():
     pytest.importorskip("mcp")
-    from slabgen.mcp_server import create_server
+    from facet.mcp_server import create_server
 
     server = create_server()
     tools = asyncio.run(server.list_tools())
@@ -62,7 +62,7 @@ def test_mcp_generate_defaults_to_dry_run(cu_poscar, tmp_path):
 def test_mcp_generate_respects_allowed_roots(cu_poscar, tmp_path, monkeypatch):
     allowed = tmp_path / "allowed"
     allowed.mkdir()
-    monkeypatch.setenv("SLABGEN_MCP_OUTPUT_ROOTS", str(allowed))
+    monkeypatch.setenv("FACET_MCP_OUTPUT_ROOTS", str(allowed))
 
     outside = tmp_path / "outside"
     with pytest.raises(ValueError, match="outside allowed MCP output roots"):
@@ -87,7 +87,7 @@ def test_mcp_generate_respects_allowed_roots(cu_poscar, tmp_path, monkeypatch):
 
 
 def test_mcp_read_run_summary(cu_poscar, tmp_path, monkeypatch):
-    monkeypatch.setenv("SLABGEN_MCP_OUTPUT_ROOTS", str(tmp_path))
+    monkeypatch.setenv("FACET_MCP_OUTPUT_ROOTS", str(tmp_path))
     output = tmp_path / "out"
     mcp_generate_slabs(
         str(cu_poscar),

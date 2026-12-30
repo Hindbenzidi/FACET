@@ -11,7 +11,7 @@ from __future__ import annotations
 import sys
 from typing import List
 
-from slabgen.cli import main
+from facet.cli import main
 
 _MODE_FLAGS = {"--hkl", "--hkls", "--all", "-h", "--help", "--version"}
 

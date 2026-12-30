@@ -135,7 +135,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--version",
         action="version",
-        version=f"slabgen {__version__}",
+        version=f"facet {__version__}",
     )
     return parser
 

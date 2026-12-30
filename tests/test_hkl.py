@@ -1,6 +1,6 @@
 import pytest
 
-from slabgen.hkl import (
+from facet.hkl import (
     PRESET_HKLS,
     format_hkl,
     hkl_family,

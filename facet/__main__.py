@@ -1,4 +1,4 @@
-"""Allow ``python -m slabgen``."""
+"""Allow ``python -m facet``."""
 
 from .cli import main
 

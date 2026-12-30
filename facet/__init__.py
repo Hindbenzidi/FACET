@@ -1,4 +1,4 @@
-"""Material-science slab generator and analysis toolkit."""
+"""FACET: Crystallographic Surface Generation Toolkit."""
 
 from __future__ import annotations
 
