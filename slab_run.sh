@@ -74,6 +74,17 @@ if (( ${#poscar_files[@]} == 0 )); then
     exit 1
 fi
 
+# Preflight all destinations before modifying any directory or launching jobs.
+if (( ! dry_run )); then
+    for poscar in "${poscar_files[@]}"; do
+        slab_dir="$(dirname -- "$poscar")"
+        if [[ ! -f "$slab_dir/POTCAR" ]]; then
+            echo "Error: POTCAR is missing in $slab_dir. This script does not create or copy POTCAR; place the required POTCAR there yourself before running." >&2
+            exit 1
+        fi
+    done
+fi
+
 for poscar in "${poscar_files[@]}"; do
     slab_dir="$(dirname -- "$poscar")"
 
@@ -89,11 +100,6 @@ for poscar in "${poscar_files[@]}"; do
     for file in "${required_files[@]}"; do
         cp -- "$file" "$slab_dir/$file"
     done
-
-    if [[ ! -f "$slab_dir/POTCAR" ]]; then
-        echo "Error: POTCAR is missing in $slab_dir. This script does not create or copy POTCAR; place the required POTCAR there yourself before running." >&2
-        exit 1
-    fi
 
     echo "Running in $slab_dir: ${run_command[*]}"
     (cd "$slab_dir" && "${run_command[@]}")

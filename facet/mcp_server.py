@@ -19,7 +19,7 @@ from .core import (
 from .core import generate_slabs as core_generate_slabs
 from .energy import (
     calculate_surface_energy,
-    read_total_energy,
+    read_outcar_diagnostics,
 )
 from .hkl import (
     PRESET_HKLS,
@@ -27,6 +27,8 @@ from .hkl import (
     hkl_label,
     parse_hkl_selection,
 )
+from .symmetry import unique_hkls as symmetry_unique_hkls
+from .validation import slab_geometry_report
 
 
 def _allowed_output_roots() -> List[Path]:
@@ -57,6 +59,38 @@ def _ensure_allowed_output_dir(output_dir: str | Path) -> Path:
     )
 
 
+def _allowed_read_roots() -> Optional[List[Path]]:
+    raw = os.environ.get("FACET_MCP_READ_ROOTS", "").strip()
+    if not raw:
+        return None
+    roots = [
+        Path(part).expanduser().resolve()
+        for part in raw.split(os.pathsep)
+        if part.strip()
+    ]
+    if not roots:
+        raise ValueError("FACET_MCP_READ_ROOTS is set but contains no paths")
+    return roots
+
+
+def _ensure_allowed_read_path(path: str | Path, *, label: str = "Input") -> Path:
+    resolved = Path(path).expanduser().resolve()
+    roots = _allowed_read_roots()
+    if roots is None:
+        return resolved
+    for root in roots:
+        try:
+            resolved.relative_to(root)
+        except ValueError:
+            continue
+        return resolved
+    root_list = os.pathsep.join(str(root) for root in roots)
+    raise ValueError(
+        f"{label} path {resolved} is outside allowed MCP read roots "
+        f"({root_list}). Set FACET_MCP_READ_ROOTS to permit another location."
+    )
+
+
 def mcp_list_surfaces() -> List[Dict[str, Any]]:
     """Return the preset surface HKLs without modifying any files."""
     return [
@@ -71,7 +105,8 @@ def mcp_list_surfaces() -> List[Dict[str, Any]]:
 
 def mcp_inspect_structure(path: str) -> Dict[str, Any]:
     """Read a structure and return its composition and cell metadata."""
-    return inspect_structure(path)
+    checked = _ensure_allowed_read_path(path, label="Structure")
+    return inspect_structure(checked)
 
 
 def mcp_generate_slabs(
@@ -87,6 +122,14 @@ def mcp_generate_slabs(
     max_ase_repeats: int = 8,
     terminations: bool = False,
     write_cif: bool = False,
+    thickness: Optional[float] = None,
+    stoichiometric_only: bool = False,
+    chemical_symmetric_only: bool = False,
+    stoichiometry_tolerance: float = 1e-6,
+    unique_hkls: bool = False,
+    min_distance: float = 0.5,
+    min_vacuum: float = 5.0,
+    oxidation_states: Optional[Dict[str, float]] = None,
     output_dir: str = "ase_surfaces_hkl1",
     dry_run: bool = True,
     force: bool = False,
@@ -99,10 +142,13 @@ def mcp_generate_slabs(
     (current working directory by default or FACET_MCP_OUTPUT_ROOTS).
     """
     if hkls is None:
-        spec = ",".join(hkl_label(hkl) for hkl in PRESET_HKLS)
+        parsed_hkls = list(PRESET_HKLS)
     else:
-        spec = ",".join(str(item) for item in hkls)
-    parsed_hkls = parse_hkl_selection(spec, allow_menu=False)
+        parsed_hkls = []
+        for item in hkls:
+            for hkl in parse_hkl_selection(str(item), allow_menu=False):
+                if hkl not in parsed_hkls:
+                    parsed_hkls.append(hkl)
 
     config = GenerateConfig(
         layers=layers,
@@ -114,6 +160,13 @@ def mcp_generate_slabs(
         max_ase_repeats=max_ase_repeats,
         terminations=terminations,
         write_cif=write_cif,
+        thickness=thickness,
+        stoichiometric_only=stoichiometric_only,
+        chemical_symmetric_only=chemical_symmetric_only,
+        stoichiometry_tolerance=stoichiometry_tolerance,
+        min_distance=min_distance,
+        min_vacuum=min_vacuum,
+        oxidation_states=dict(oxidation_states or {}),
     )
 
     if dry_run:
@@ -121,8 +174,10 @@ def mcp_generate_slabs(
     else:
         resolved_output = _ensure_allowed_output_dir(output_dir)
 
-    resolved_input = Path(input_path).expanduser().resolve()
+    resolved_input = _ensure_allowed_read_path(input_path, label="Input structure")
     bulk = read_bulk(resolved_input)
+    if unique_hkls:
+        parsed_hkls = symmetry_unique_hkls(bulk, parsed_hkls)
     result = core_generate_slabs(
         bulk,
         parsed_hkls,
@@ -156,15 +211,43 @@ def mcp_generate_slabs(
                 "fixed_layers": record["selective_dynamics"]["fixed_layers"],
                 "relaxed_layers": record["selective_dynamics"]["relaxed_layers"],
                 "selective_dynamics": record["selective_dynamics"],
+                "geometry_ok": record["geometry"]["ok"],
+                "geometry": record["geometry"],
             }
             for record in result.records
         ],
     }
 
 
+def mcp_validate_slab(
+    path: str,
+    *,
+    min_distance: float = 0.5,
+    min_vacuum: float = 5.0,
+    distance_cutoff: float = 5.0,
+    layer_tolerance: float = 0.35,
+    symmetry_tolerance: float = 1e-5,
+    oxidation_states: Optional[Dict[str, float]] = None,
+) -> Dict[str, Any]:
+    """Validate slab geometry, vacuum, layer symmetry, polarity, and space group."""
+    checked = _ensure_allowed_read_path(path, label="Slab")
+    atoms = read_bulk(checked)
+    report = slab_geometry_report(
+        atoms,
+        min_distance=min_distance,
+        min_vacuum=min_vacuum,
+        distance_cutoff=distance_cutoff,
+        layer_tolerance=layer_tolerance,
+        symmetry_tolerance=symmetry_tolerance,
+        oxidation_states=oxidation_states,
+    )
+    return {"path": str(checked), **report}
+
+
 def mcp_read_run_summary(output_dir: str) -> Dict[str, Any]:
     """Read ``run_manifest.json`` from a generated output directory."""
-    path = Path(output_dir).expanduser().resolve() / "run_manifest.json"
+    checked = _ensure_allowed_read_path(output_dir, label="Output directory")
+    path = checked / "run_manifest.json"
     if not path.is_file():
         raise FileNotFoundError(f"Run manifest not found: {path}")
     with path.open("r", encoding="utf-8") as handle:
@@ -184,16 +267,42 @@ def mcp_calculate_surface_energy(
     bulk_outcar: Optional[str] = None,
     chemical_potentials: Optional[Dict[str, float]] = None,
     n_surfaces: int = 2,
+    require_converged: bool = False,
 ) -> Dict[str, Any]:
     """Calculate a surface energy from explicit slab/bulk files, read-only."""
-    if bulk_energy is None and bulk_outcar is not None:
-        bulk_energy = read_total_energy(bulk_outcar)
-    if bulk_energy is None and chemical_potentials is None:
+    if (
+        bulk_energy is None
+        and bulk_outcar is None
+        and chemical_potentials is None
+    ):
         raise ValueError("Provide bulk_energy, bulk_outcar, or chemical_potentials")
 
-    slab = read_bulk(slab_path)
-    bulk = read_bulk(bulk_path)
-    slab_energy = read_total_energy(slab_outcar)
+    checked_slab_path = _ensure_allowed_read_path(slab_path, label="Slab structure")
+    checked_bulk_path = _ensure_allowed_read_path(bulk_path, label="Bulk structure")
+    checked_slab_outcar = _ensure_allowed_read_path(slab_outcar, label="Slab OUTCAR")
+    bulk_diagnostics = None
+    if bulk_outcar is not None and bulk_energy is None:
+        checked_bulk_outcar = _ensure_allowed_read_path(
+            bulk_outcar, label="Bulk OUTCAR"
+        )
+        bulk_diagnostics = read_outcar_diagnostics(checked_bulk_outcar)
+        if require_converged and bulk_diagnostics["converged"] is not True:
+            raise ValueError(
+                "Bulk OUTCAR is not confirmed converged "
+                f"(status: {bulk_diagnostics['status']}); "
+                "inspect the run or set require_converged=False"
+            )
+        bulk_energy = bulk_diagnostics["energy_ev"]
+    slab = read_bulk(checked_slab_path)
+    bulk = read_bulk(checked_bulk_path)
+    slab_diagnostics = read_outcar_diagnostics(checked_slab_outcar)
+    if require_converged and slab_diagnostics["converged"] is not True:
+        raise ValueError(
+            "Slab OUTCAR is not confirmed converged "
+            f"(status: {slab_diagnostics['status']}); "
+            "inspect the run or set require_converged=False"
+        )
+    slab_energy = slab_diagnostics["energy_ev"]
     result = calculate_surface_energy(
         slab,
         slab_energy,
@@ -203,10 +312,12 @@ def mcp_calculate_surface_energy(
         n_surfaces=n_surfaces,
     )
     payload = asdict(result)
-    payload["slab_path"] = str(Path(slab_path).expanduser().resolve())
-    payload["slab_outcar"] = str(Path(slab_outcar).expanduser().resolve())
-    payload["bulk_path"] = str(Path(bulk_path).expanduser().resolve())
+    payload["slab_path"] = str(checked_slab_path)
+    payload["slab_outcar"] = str(checked_slab_outcar)
+    payload["bulk_path"] = str(checked_bulk_path)
     payload["formula"] = slab.get_chemical_formula()
+    payload["slab_outcar_diagnostics"] = slab_diagnostics
+    payload["bulk_outcar_diagnostics"] = bulk_diagnostics
     return payload
 
 
@@ -229,8 +340,10 @@ def create_server():
     server = ServerClass(
         "facet",
         instructions=(
-            "Generate ASE slabs and inspect structures. Generation defaults "
-            "to dry_run=True; writes are restricted to allowed roots. "
+            "Generate ASE slabs, inspect structures, and validate slab "
+            "geometry. Generation defaults to dry_run=True; writes are "
+            "restricted to allowed roots. Optional FACET_MCP_READ_ROOTS "
+            "restricts input paths when configured. "
             "This server never executes VASP or shell commands and never "
             "creates or copies POTCAR files."
         ),
@@ -259,6 +372,14 @@ def create_server():
         max_ase_repeats: int = 8,
         terminations: bool = False,
         write_cif: bool = False,
+        thickness: Optional[float] = None,
+        stoichiometric_only: bool = False,
+        chemical_symmetric_only: bool = False,
+        stoichiometry_tolerance: float = 1e-6,
+        unique_hkls: bool = False,
+        min_distance: float = 0.5,
+        min_vacuum: float = 5.0,
+        oxidation_states: Optional[Dict[str, float]] = None,
         output_dir: str = "ase_surfaces_hkl1",
         dry_run: bool = True,
         force: bool = False,
@@ -276,9 +397,38 @@ def create_server():
             max_ase_repeats=max_ase_repeats,
             terminations=terminations,
             write_cif=write_cif,
+            thickness=thickness,
+            stoichiometric_only=stoichiometric_only,
+            chemical_symmetric_only=chemical_symmetric_only,
+            stoichiometry_tolerance=stoichiometry_tolerance,
+            unique_hkls=unique_hkls,
+            min_distance=min_distance,
+            min_vacuum=min_vacuum,
+            oxidation_states=oxidation_states,
             output_dir=output_dir,
             dry_run=dry_run,
             force=force,
+        )
+
+    @server.tool()
+    def validate_slab(
+        path: str,
+        min_distance: float = 0.5,
+        min_vacuum: float = 5.0,
+        distance_cutoff: float = 5.0,
+        layer_tolerance: float = 0.35,
+        symmetry_tolerance: float = 1e-5,
+        oxidation_states: Optional[Dict[str, float]] = None,
+    ) -> Dict[str, Any]:
+        """Validate slab geometry, vacuum, layers, polarity, and space group."""
+        return mcp_validate_slab(
+            path,
+            min_distance=min_distance,
+            min_vacuum=min_vacuum,
+            distance_cutoff=distance_cutoff,
+            layer_tolerance=layer_tolerance,
+            symmetry_tolerance=symmetry_tolerance,
+            oxidation_states=oxidation_states,
         )
 
     @server.tool()
@@ -295,6 +445,7 @@ def create_server():
         bulk_outcar: Optional[str] = None,
         chemical_potentials: Optional[Dict[str, float]] = None,
         n_surfaces: int = 2,
+        require_converged: bool = False,
     ) -> Dict[str, Any]:
         """Calculate a surface energy from explicit files without writing."""
         return mcp_calculate_surface_energy(
@@ -305,6 +456,7 @@ def create_server():
             bulk_outcar=bulk_outcar,
             chemical_potentials=chemical_potentials,
             n_surfaces=n_surfaces,
+            require_converged=require_converged,
         )
 
     return server

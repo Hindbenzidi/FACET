@@ -40,24 +40,93 @@ class SurfaceEnergyResult:
     bulk_energy_per_atom_ev: Optional[float] = None
 
 
-def read_total_energy(outcar_path: str | Path) -> float:
-    """Read the final ``free energy TOTEN`` value from an OUTCAR."""
+_FATAL_OUTCAR_MARKERS = (
+    "VERY BAD NEWS",
+    "Fatal error",
+    "ZBRENT: fatal error",
+    "Error EDDDAV",
+    "LAPACK: Routine ZPOTRF failed",
+    "internal error in subroutine",
+)
+
+
+def read_outcar_diagnostics(outcar_path: str | Path) -> Dict[str, Any]:
+    """Read final energy and conservative convergence diagnostics from OUTCAR.
+
+    The status distinguishes a clean VASP job (presence of the timing/accounting
+    footer and no fatal marker), a structurally converged relaxation (VASP's
+    ``reached required accuracy`` message), and unverified/incomplete files
+    that do not contain enough markers to establish convergence.
+    """
     path = Path(outcar_path).expanduser()
     if not path.is_file():
         raise ValueError(f"OUTCAR not found: {path}")
 
     energy: Optional[float] = None
+    energy_records = 0
+    timing_footer = False
+    ionic_converged = False
+    electronic_converged = False
+    fatal_error: Optional[str] = None
     with path.open("r", encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            if "TOTEN" not in line:
-                continue
-            match = _TOTEN_RE.search(line)
-            if match:
-                energy = float(match.group(1))
+        for raw_line in handle:
+            line = raw_line.strip()
+            if "TOTEN" in line:
+                match = _TOTEN_RE.search(line)
+                if match:
+                    energy = float(match.group(1))
+                    energy_records += 1
+            if "General timing and accounting informations for this job:" in line:
+                timing_footer = True
+            if (
+                "reached required accuracy - stopping structural energy minimisation"
+                in line
+            ):
+                ionic_converged = True
+            if "aborting loop because EDIFF is reached" in line:
+                electronic_converged = True
+            if fatal_error is None:
+                for marker in _FATAL_OUTCAR_MARKERS:
+                    if marker.lower() in line.lower():
+                        fatal_error = line
+                        break
 
     if energy is None:
         raise ValueError(f"No 'free energy TOTEN' value found in {path}")
-    return energy
+
+    if fatal_error is not None:
+        status = "fatal_error"
+        converged: Optional[bool] = False
+    elif timing_footer:
+        if energy_records > 1 and not ionic_converged:
+            status = "unconverged_ionic"
+            converged = False
+        elif not electronic_converged and energy_records <= 1:
+            status = "unverified"
+            converged = None
+        else:
+            status = "converged"
+            converged = True
+    else:
+        status = "incomplete"
+        converged = None
+
+    return {
+        "path": str(path.resolve()),
+        "energy_ev": energy,
+        "status": status,
+        "converged": converged,
+        "finished": timing_footer,
+        "electronic_converged": electronic_converged,
+        "ionic_converged": ionic_converged,
+        "n_energy_records": energy_records,
+        "fatal_error": fatal_error,
+    }
+
+
+def read_total_energy(outcar_path: str | Path) -> float:
+    """Read the final ``free energy TOTEN`` value from an OUTCAR."""
+    return float(read_outcar_diagnostics(outcar_path)["energy_ev"])
 
 
 def _composition(atoms: Atoms) -> Dict[str, int]:
@@ -199,6 +268,7 @@ def analyze_slab_directories(
     chemical_potentials: Optional[Mapping[str, float]] = None,
     n_surfaces: int = 2,
     tolerance: float = 1e-6,
+    require_converged: bool = False,
 ) -> List[Dict[str, Any]]:
     """Analyze every OUTCAR/CONTCAR calculation below ``base_dir``."""
     if bulk_energy is None and bulk_outcar is not None:
@@ -230,7 +300,14 @@ def analyze_slab_directories(
 
         try:
             slab = read_bulk(contcar_path)
-            slab_energy = read_total_energy(outcar_path)
+            diagnostics = read_outcar_diagnostics(outcar_path)
+            if require_converged and diagnostics["converged"] is not True:
+                raise ValueError(
+                    "OUTCAR is not confirmed converged "
+                    f"(status: {diagnostics['status']}); "
+                    "inspect the run or remove --require-converged"
+                )
+            slab_energy = diagnostics["energy_ev"]
             result = calculate_surface_energy(
                 slab,
                 slab_energy,
@@ -264,6 +341,12 @@ def analyze_slab_directories(
             "bulk_energy_per_atom_ev": result.bulk_energy_per_atom_ev,
             "surface_energy_ev_a2": result.surface_energy_ev_a2,
             "surface_energy_mj_m2": result.surface_energy_mj_m2,
+            "outcar_status": diagnostics["status"],
+            "outcar_converged": diagnostics["converged"],
+            "outcar_finished": diagnostics["finished"],
+            "ionic_converged": diagnostics["ionic_converged"],
+            "electronic_converged": diagnostics["electronic_converged"],
+            "fatal_error": diagnostics["fatal_error"],
             "error": None,
         }
         rows.append(row)
@@ -283,6 +366,12 @@ _CSV_FIELDS = [
     "bulk_energy_per_atom_ev",
     "surface_energy_ev_a2",
     "surface_energy_mj_m2",
+    "outcar_status",
+    "outcar_converged",
+    "outcar_finished",
+    "ionic_converged",
+    "electronic_converged",
+    "fatal_error",
     "error",
 ]
 
@@ -438,6 +527,14 @@ def build_parser() -> argparse.ArgumentParser:
         default=1e-6,
         help="Composition tolerance for stoichiometry check (default: 1e-6)",
     )
+    parser.add_argument(
+        "--require-converged",
+        action="store_true",
+        help=(
+            "Only analyze OUTCAR files with confirmed VASP convergence markers; "
+            "unverified or unconverged files become errors"
+        ),
+    )
     parser.add_argument("--csv", metavar="PATH", help="Write results to CSV")
     parser.add_argument(
         "--json", metavar="PATH", dest="json_path", help="Write results to JSON"
@@ -493,6 +590,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             chemical_potentials=chemical_potentials,
             n_surfaces=args.n_surfaces,
             tolerance=args.tolerance,
+            require_converged=args.require_converged,
         )
     except (ValueError, InputStructureError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

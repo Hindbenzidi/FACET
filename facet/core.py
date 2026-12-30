@@ -11,7 +11,7 @@ import shutil
 import tempfile
 import uuid
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -30,6 +30,7 @@ from .hkl import (
     hkl_label,
     parse_hkls,
 )
+from .validation import slab_geometry_report
 
 Progress = Callable[[str], None]
 
@@ -65,6 +66,13 @@ class GenerateConfig:
     max_ase_repeats: int = 8
     terminations: bool = False
     write_cif: bool = False
+    thickness: Optional[float] = None
+    stoichiometric_only: bool = False
+    chemical_symmetric_only: bool = False
+    stoichiometry_tolerance: float = 1e-6
+    min_distance: float = 0.5
+    min_vacuum: float = 5.0
+    oxidation_states: Dict[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.validate()
@@ -80,8 +88,39 @@ class GenerateConfig:
             raise ConfigError("--relax-top-layers must be >= 0")
         if not math.isfinite(self.layer_tolerance) or self.layer_tolerance <= 0:
             raise ConfigError("--layer-tolerance must be a finite value > 0")
+        if self.thickness is not None:
+            if not math.isfinite(self.thickness) or self.thickness <= 0:
+                raise ConfigError("--thickness must be a finite value > 0")
+        if (
+            not math.isfinite(self.stoichiometry_tolerance)
+            or self.stoichiometry_tolerance < 0
+        ):
+            raise ConfigError(
+                "--stoichiometry-tolerance must be a finite value >= 0"
+            )
         if self.max_ase_repeats < 1:
             raise ConfigError("--max-ase-repeats must be >= 1")
+        if not math.isfinite(self.min_distance) or self.min_distance < 0:
+            raise ConfigError("--min-distance must be a finite value >= 0")
+        if not math.isfinite(self.min_vacuum) or self.min_vacuum < 0:
+            raise ConfigError("--min-vacuum must be a finite value >= 0")
+        states: Dict[str, float] = {}
+        for element, value in dict(self.oxidation_states or {}).items():
+            symbol = str(element).strip()
+            if not symbol:
+                raise ConfigError("Oxidation-state element symbols cannot be empty")
+            try:
+                number = float(value)
+            except (TypeError, ValueError) as exc:
+                raise ConfigError(
+                    f"Oxidation state for {symbol} must be numeric"
+                ) from exc
+            if not math.isfinite(number):
+                raise ConfigError(
+                    f"Oxidation state for {symbol} must be finite"
+                )
+            states[symbol] = number
+        object.__setattr__(self, "oxidation_states", states)
 
 
 @dataclass
@@ -176,6 +215,30 @@ def surface_area(atoms: Atoms) -> float:
     )
 
 
+def composition_is_stoichiometric(
+    slab: Atoms, bulk: Atoms, tolerance: float = 1e-6
+) -> bool:
+    """Return whether slab element fractions match the bulk within tolerance."""
+    slab_counts = Counter(slab.get_chemical_symbols())
+    bulk_counts = Counter(bulk.get_chemical_symbols())
+    slab_total = sum(slab_counts.values())
+    bulk_total = sum(bulk_counts.values())
+    if slab_total == 0 or bulk_total == 0:
+        return False
+    for element in set(slab_counts) | set(bulk_counts):
+        slab_fraction = slab_counts.get(element, 0) / slab_total
+        bulk_fraction = bulk_counts.get(element, 0) / bulk_total
+        if abs(slab_fraction - bulk_fraction) > tolerance:
+            return False
+    return True
+
+
+def chemical_sequence_symmetric(stack_key: Sequence[str]) -> bool:
+    """Return whether a bottom-to-top layer-formula sequence is palindromic."""
+    values = tuple(stack_key)
+    return values == values[::-1]
+
+
 def formula_from_symbols(symbols: Sequence[str]) -> str:
     counts: Dict[str, int] = {}
     for symbol in symbols:
@@ -249,6 +312,46 @@ def slice_layer_window(
     return slab
 
 
+def _layer_window_thickness(
+    candidate: Atoms,
+    layer_ids: np.ndarray,
+    start_layer: int,
+    count: int,
+) -> float:
+    keep_layers = set(range(start_layer, start_layer + count))
+    indices = [
+        index
+        for index, layer_id in enumerate(layer_ids)
+        if int(layer_id) in keep_layers
+    ]
+    if not indices:
+        return 0.0
+    z_values = np.asarray(candidate.positions[indices, 2], dtype=float)
+    return float(z_values.max() - z_values.min())
+
+
+def _required_layer_count(
+    candidate: Atoms,
+    layer_ids: np.ndarray,
+    start_layer: int,
+    n_layers: int,
+    min_layers: int,
+    min_thickness: Optional[float],
+) -> Optional[int]:
+    available = n_layers - start_layer
+    if available < min_layers:
+        return None
+    if min_thickness is None:
+        return min_layers
+    for count in range(min_layers, available + 1):
+        thickness = _layer_window_thickness(
+            candidate, layer_ids, start_layer, count
+        )
+        if thickness >= min_thickness - 1e-9:
+            return count
+    return None
+
+
 def _build_temporary_slab(
     bulk_atoms: Atoms,
     hkl: HKL,
@@ -272,6 +375,7 @@ def build_real_layer_slab(
     requested_layers: int,
     tolerance: float,
     max_repeats: int,
+    min_thickness: Optional[float] = None,
 ) -> Tuple[Atoms, int, int]:
     last_count = 0
     for temporary_repeats in range(1, max_repeats + 1):
@@ -281,9 +385,25 @@ def build_real_layer_slab(
         last_count = n_layers
         if n_layers < requested_layers:
             continue
-        slab = slice_layer_window(candidate, layer_ids, 0, requested_layers)
+        count = _required_layer_count(
+            candidate,
+            layer_ids,
+            0,
+            n_layers,
+            requested_layers,
+            min_thickness,
+        )
+        if count is None:
+            continue
+        slab = slice_layer_window(candidate, layer_ids, 0, count)
         return slab, n_layers, temporary_repeats
 
+    if min_thickness is not None:
+        raise SlabError(
+            f"could not reach thickness {min_thickness:.3f} A for "
+            f"{format_hkl(hkl)} after {max_repeats} temporary ASE repeat(s); "
+            "increase --max-ase-repeats or reduce --thickness"
+        )
     raise SlabError(
         f"only found {last_count} atomic layer(s) for {format_hkl(hkl)} "
         f"after {max_repeats} temporary ASE repeat(s); "
@@ -297,6 +417,7 @@ def build_termination_slabs(
     requested_layers: int,
     tolerance: float,
     max_repeats: int,
+    min_thickness: Optional[float] = None,
 ) -> Tuple[List[Dict[str, Any]], int, int]:
     last_count = 0
     for temporary_repeats in range(1, max_repeats + 1):
@@ -311,9 +432,17 @@ def build_termination_slabs(
         seen: set[Tuple[str, ...]] = set()
         max_start = n_layers - requested_layers
         for start_layer in range(max_start + 1):
-            key = layer_formula_key(
-                candidate, layer_ids, start_layer, requested_layers
+            count = _required_layer_count(
+                candidate,
+                layer_ids,
+                start_layer,
+                n_layers,
+                requested_layers,
+                min_thickness,
             )
+            if count is None:
+                continue
+            key = layer_formula_key(candidate, layer_ids, start_layer, count)
             if key in seen:
                 continue
             seen.add(key)
@@ -321,14 +450,23 @@ def build_termination_slabs(
                 {
                     "start_layer": start_layer,
                     "stack_key": key,
+                    "layers_used": count,
                     "slab": slice_layer_window(
-                        candidate, layer_ids, start_layer, requested_layers
+                        candidate, layer_ids, start_layer, count
                     ),
                 }
             )
 
+        if min_thickness is not None and not slabs:
+            continue
         return slabs, n_layers, temporary_repeats
 
+    if min_thickness is not None:
+        raise SlabError(
+            f"could not reach thickness {min_thickness:.3f} A for "
+            f"{format_hkl(hkl)} after {max_repeats} temporary ASE repeat(s); "
+            "increase --max-ase-repeats or reduce --thickness"
+        )
     raise SlabError(
         f"only found {last_count} atomic layer(s) for {format_hkl(hkl)} "
         f"after {max_repeats} temporary ASE repeat(s); "
@@ -395,16 +533,30 @@ def finish_and_write_slab(
     detected_layers: int,
     temporary_repeats: int,
     stack_key: Tuple[str, ...] = (),
+    layers_used: Optional[int] = None,
     progress: Progress = _noop_progress,
 ) -> Dict[str, Any]:
+    effective_layers = layers_used if layers_used is not None else config.layers
     if config.supercell_a > 1 or config.supercell_b > 1:
         atoms = atoms.repeat((config.supercell_a, config.supercell_b, 1))
 
     atoms.wrap()
     atoms.center(vacuum=config.vacuum / 2.0, axis=2)
     layer_info = apply_top_layer_constraints(
-        atoms, config.layers, config.relax_top_layers
+        atoms, effective_layers, config.relax_top_layers
     )
+    geometry = slab_geometry_report(
+        atoms,
+        min_distance=config.min_distance,
+        min_vacuum=config.min_vacuum,
+        layer_tolerance=config.layer_tolerance,
+        oxidation_states=config.oxidation_states,
+    )
+    if not geometry["checks"]["geometry"]:
+        raise SlabError(
+            f"Generated slab {relative_dir.as_posix()} failed geometry "
+            f"validation: {geometry['checks']}"
+        )
 
     if write_dir is not None:
         write_dir.mkdir(parents=True, exist_ok=True)
@@ -449,12 +601,15 @@ def finish_and_write_slab(
         ],
         "pbc": [bool(value) for value in atoms.pbc],
         "layers_requested": config.layers,
+        "layers_used": effective_layers,
+        "thickness_requested_angstrom": config.thickness,
         "vacuum_requested_angstrom": config.vacuum,
         "vacuum_total_angstrom": config.vacuum,
         "supercell_a": config.supercell_a,
         "supercell_b": config.supercell_b,
         "relax_top_layers_requested": config.relax_top_layers,
         "selective_dynamics": layer_info,
+        "geometry": geometry,
     }
     if cif_rel is not None:
         summary["cif"] = cif_rel.as_posix()
@@ -494,8 +649,29 @@ def generate_one_surface(
                 requested_layers=config.layers,
                 tolerance=config.layer_tolerance,
                 max_repeats=config.max_ase_repeats,
+                min_thickness=config.thickness,
             )
         )
+        if config.stoichiometric_only:
+            termination_slabs = [
+                payload
+                for payload in termination_slabs
+                if composition_is_stoichiometric(
+                    payload["slab"],
+                    bulk_atoms,
+                    config.stoichiometry_tolerance,
+                )
+            ]
+        if config.chemical_symmetric_only:
+            termination_slabs = [
+                payload
+                for payload in termination_slabs
+                if chemical_sequence_symmetric(payload["stack_key"])
+            ]
+        if not termination_slabs:
+            raise SlabError(
+                "No termination candidates satisfy the requested filters"
+            )
         progress(
             f"  found {len(termination_slabs)} unique termination candidate(s)"
         )
@@ -520,6 +696,7 @@ def generate_one_surface(
                     detected_layers=detected_layers,
                     temporary_repeats=temporary_repeats,
                     stack_key=payload["stack_key"],
+                    layers_used=payload["layers_used"],
                     progress=progress,
                 )
             )
@@ -531,7 +708,27 @@ def generate_one_surface(
         requested_layers=config.layers,
         tolerance=config.layer_tolerance,
         max_repeats=config.max_ase_repeats,
+        min_thickness=config.thickness,
     )
+    layers_used = int(np.asarray(atoms.arrays["surface_layer"]).max()) + 1
+    if config.stoichiometric_only and not composition_is_stoichiometric(
+        atoms, bulk_atoms, config.stoichiometry_tolerance
+    ):
+        raise SlabError(
+            f"Slab for {format_hkl(hkl)} is not stoichiometric relative to bulk"
+        )
+    if config.chemical_symmetric_only:
+        symbols = np.asarray(atoms.get_chemical_symbols())
+        layer_ids = np.asarray(atoms.arrays["surface_layer"], dtype=int)
+        stack = tuple(
+            formula_from_symbols(symbols[layer_ids == layer].tolist())
+            for layer in range(layers_used)
+        )
+        if not chemical_sequence_symmetric(stack):
+            raise SlabError(
+                f"Slab for {format_hkl(hkl)} does not have chemical "
+                "top/bottom layer symmetry"
+            )
     write_dir = write_root / hkl_rel if write_root is not None else None
     return [
         finish_and_write_slab(
@@ -548,6 +745,7 @@ def generate_one_surface(
             detected_layers=detected_layers,
             temporary_repeats=temporary_repeats,
             stack_key=(),
+            layers_used=layers_used,
             progress=progress,
         )
     ]
@@ -566,11 +764,16 @@ def write_csv(records: List[Dict[str, Any]], output_dir: Path) -> None:
         "natoms",
         "surface_area_angstrom2",
         "layers_requested",
+        "layers_used",
         "fixed_layers",
         "relaxed_layers",
         "supercell_a",
         "supercell_b",
         "termination_stack",
+        "geometry_ok",
+        "chemical_top_bottom_symmetric",
+        "polarity_status",
+        "space_group",
     ]
     with (output_dir / "surface_summary.csv").open(
         "w", encoding="utf-8", newline=""
@@ -596,12 +799,21 @@ def write_csv(records: List[Dict[str, Any]], output_dir: Path) -> None:
                         f"{record['surface_area_angstrom2']:.6f}"
                     ),
                     "layers_requested": record["layers_requested"],
+                    "layers_used": record["layers_used"],
                     "fixed_layers": dynamics["fixed_layers"],
                     "relaxed_layers": dynamics["relaxed_layers"],
                     "supercell_a": record["supercell_a"],
                     "supercell_b": record["supercell_b"],
                     "termination_stack": " | ".join(
                         record["termination_stack_bottom_to_top"]
+                    ),
+                    "geometry_ok": record["geometry"]["ok"],
+                    "chemical_top_bottom_symmetric": record["geometry"][
+                        "chemical_top_bottom_symmetric"
+                    ],
+                    "polarity_status": record["geometry"]["polarity"]["status"],
+                    "space_group": record["geometry"]["symmetry"].get(
+                        "international"
                     ),
                 }
             )

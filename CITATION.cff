@@ -6,7 +6,7 @@ type: software
 authors:
   - family-names: Benzidi
     given-names: Hind
-version: 0.2.0
+version: 0.3.0
 license: MIT
 repository-code: "https://github.com/Hindbenzidi/FACET"
 keywords:

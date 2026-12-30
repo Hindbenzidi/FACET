@@ -26,6 +26,8 @@ from .hkl import (
     parse_hkl_selection,
     validate_hkl,
 )
+from .symmetry import SymmetryUnavailableError, unique_hkls
+from .validation import parse_oxidation_states
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -62,6 +64,38 @@ def build_parser() -> argparse.ArgumentParser:
         help="Total vacuum thickness in angstrom (default: 15.0)",
     )
     parser.add_argument(
+        "--stoichiometric",
+        action="store_true",
+        help=(
+            "Keep only slabs/terminations whose element fractions match the "
+            "bulk within --stoichiometry-tolerance"
+        ),
+    )
+    parser.add_argument(
+        "--chemical-symmetric",
+        action="store_true",
+        help=(
+            "Keep only slabs/terminations with a palindromic bottom-to-top "
+            "layer-formula sequence (not a geometric space-group check)"
+        ),
+    )
+    parser.add_argument(
+        "--stoichiometry-tolerance",
+        type=float,
+        default=1e-6,
+        help="Element-fraction tolerance for --stoichiometric (default: 1e-6)",
+    )
+    parser.add_argument(
+        "--thickness",
+        type=float,
+        default=None,
+        metavar="ANGSTROM",
+        help=(
+            "Minimum slab atomic thickness in angstrom; grows the slab beyond "
+            "--layers when needed (default: disabled)"
+        ),
+    )
+    parser.add_argument(
         "--supercell-a",
         type=int,
         default=1,
@@ -95,6 +129,41 @@ def build_parser() -> argparse.ArgumentParser:
         "--terminations",
         action="store_true",
         help="Generate shifted atomic-layer windows as termination candidates",
+    )
+    parser.add_argument(
+        "--unique-hkls",
+        action="store_true",
+        help=(
+            "Reduce requested HKLs to symmetry-inequivalent representatives "
+            "using spglib (requires the symmetry extra)"
+        ),
+    )
+    parser.add_argument(
+        "--min-distance",
+        type=float,
+        default=0.5,
+        metavar="ANGSTROM",
+        help=(
+            "Minimum allowed interatomic distance for geometry validation "
+            "(default: 0.5)"
+        ),
+    )
+    parser.add_argument(
+        "--min-vacuum",
+        type=float,
+        default=5.0,
+        metavar="ANGSTROM",
+        help="Minimum vacuum reported as acceptable in validation (default: 5.0)",
+    )
+    parser.add_argument(
+        "--oxidation-state",
+        action="append",
+        default=[],
+        metavar="EL=VALENCE",
+        help=(
+            "Formal oxidation state for layer polarity screening "
+            "(repeatable, e.g. --oxidation-state Ti=4 --oxidation-state O=-2)"
+        ),
     )
     parser.add_argument(
         "--write-cif",
@@ -189,6 +258,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        oxidation_states = parse_oxidation_states(args.oxidation_state)
         config = GenerateConfig(
             layers=args.layers,
             vacuum=args.vacuum,
@@ -199,8 +269,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             max_ase_repeats=args.max_ase_repeats,
             terminations=args.terminations,
             write_cif=args.write_cif,
+            thickness=args.thickness,
+            stoichiometric_only=args.stoichiometric,
+            chemical_symmetric_only=args.chemical_symmetric,
+            stoichiometry_tolerance=args.stoichiometry_tolerance,
+            min_distance=args.min_distance,
+            min_vacuum=args.min_vacuum,
+            oxidation_states=oxidation_states,
         )
-    except ConfigError as exc:
+    except (ConfigError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
@@ -213,7 +290,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     try:
         hkls = _resolve_hkl_selection(args)
-    except ValueError as exc:
+        if args.unique_hkls:
+            original_count = len(hkls)
+            hkls = unique_hkls(bulk_atoms, hkls)
+            if len(hkls) != original_count:
+                print(
+                    f"Symmetry reduction: {original_count} -> {len(hkls)} "
+                    "unique HKL(s)"
+                )
+    except (ValueError, SymmetryUnavailableError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
@@ -232,8 +317,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         f"{max(config.layers - config.relax_top_layers, 0)} lower layer(s)"
     )
     print(f"Vacuum     : {config.vacuum:.2f} A total")
+    if config.thickness is not None:
+        print(f"Thickness  : at least {config.thickness:.2f} A (atomic slab)")
+    if config.stoichiometric_only:
+        print("Stoich only: yes")
+    if config.chemical_symmetric_only:
+        print("Chem symm  : yes (layer-formula palindrome)")
     print(f"Supercell  : {config.supercell_a} x {config.supercell_b}")
     print(f"Terminations: {'yes' if config.terminations else 'no'}")
+    print(f"Unique HKLs: {'yes' if args.unique_hkls else 'no'}")
     print(f"Bulk atoms : {len(bulk_atoms)}")
 
     try:

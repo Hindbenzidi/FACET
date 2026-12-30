@@ -272,3 +272,99 @@ def test_plot_surface_energies(tmp_path):
     target = plot_surface_energies(rows, tmp_path / "energy.svg")
     assert target.is_file()
     assert target.stat().st_size > 0
+
+
+def test_read_outcar_diagnostics_statuses(tmp_path):
+    from facet.energy import read_outcar_diagnostics
+
+    incomplete = tmp_path / "incomplete"
+    incomplete.write_text(_outcar(-7.0))
+    diag = read_outcar_diagnostics(incomplete)
+    assert diag["status"] == "incomplete"
+    assert diag["converged"] is None
+    assert diag["energy_ev"] == pytest.approx(-7.0)
+
+    static = tmp_path / "static"
+    static.write_text(
+        "  free  energy   TOTEN  =      -7.0 eV\n"
+        "aborting loop because EDIFF is reached\n"
+        "General timing and accounting informations for this job:\n"
+    )
+    diag = read_outcar_diagnostics(static)
+    assert diag["status"] == "converged"
+    assert diag["converged"] is True
+
+    relaxed = tmp_path / "relaxed"
+    relaxed.write_text(
+        _outcar(-7.0)
+        + "reached required accuracy - stopping structural energy minimisation\n"
+        + "General timing and accounting informations for this job:\n"
+    )
+    diag = read_outcar_diagnostics(relaxed)
+    assert diag["status"] == "converged"
+    assert diag["ionic_converged"] is True
+
+    unconverged = tmp_path / "unconverged"
+    unconverged.write_text(
+        _outcar(-7.0)
+        + "General timing and accounting informations for this job:\n"
+    )
+    diag = read_outcar_diagnostics(unconverged)
+    assert diag["status"] == "unconverged_ionic"
+    assert diag["converged"] is False
+
+    fatal = tmp_path / "fatal"
+    fatal.write_text(_outcar(-7.0) + "VERY BAD NEWS!\n")
+    diag = read_outcar_diagnostics(fatal)
+    assert diag["status"] == "fatal_error"
+    assert diag["converged"] is False
+
+
+def test_require_converged_rejects_unverified_and_cli_flag(tmp_path):
+    from facet.energy import read_outcar_diagnostics
+
+    base = tmp_path / "calculations"
+    _write_calc(base, "run", _slab(), -7.0)
+    bulk_path = tmp_path / "bulk.vasp"
+    write(str(bulk_path), _bulk(), format="vasp")
+
+    strict_rows = analyze_slab_directories(
+        base, bulk_path, bulk_energy=-16.0, require_converged=True
+    )
+    assert strict_rows[0]["status"] == "error"
+    assert "not confirmed converged" in strict_rows[0]["error"]
+    assert read_outcar_diagnostics(base / "run" / "OUTCAR")["status"] == "incomplete"
+
+    assert (
+        main(
+            [
+                str(base),
+                "--bulk",
+                str(bulk_path),
+                "--bulk-energy",
+                "-16",
+                "--require-converged",
+            ]
+        )
+        == 1
+    )
+
+
+def test_require_converged_accepts_finished_static_outcar(tmp_path):
+    base = tmp_path / "calculations"
+    directory = base / "static"
+    directory.mkdir(parents=True)
+    write(str(directory / "CONTCAR"), _slab(), format="vasp")
+    (directory / "OUTCAR").write_text(
+        "  free  energy   TOTEN  =      -7.0 eV\n"
+        "aborting loop because EDIFF is reached\n"
+        "General timing and accounting informations for this job:\n"
+    )
+    bulk_path = tmp_path / "bulk.vasp"
+    write(str(bulk_path), _bulk(), format="vasp")
+    rows = analyze_slab_directories(
+        base, bulk_path, bulk_energy=-16.0, require_converged=True
+    )
+    assert rows[0]["status"] == "ok"
+    assert rows[0]["outcar_status"] == "converged"
+    assert rows[0]["outcar_converged"] is True

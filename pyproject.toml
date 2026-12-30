@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "facet"
-version = "0.2.0"
+version = "0.3.0"
 description = "Crystallographic Surface Generation Toolkit"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -38,6 +38,7 @@ dependencies = [
 
 [project.optional-dependencies]
 analysis = ["matplotlib>=3.5"]
+symmetry = ["spglib>=2.0"]
 mcp = ["mcp>=1.0; python_version >= '3.10'"]
 test = ["pytest>=7.0"]
 dev = ["pytest>=7.0", "ruff>=0.4"]
@@ -46,6 +47,7 @@ dev = ["pytest>=7.0", "ruff>=0.4"]
 facet = "facet.cli:main"
 facet-energy = "facet.energy:main"
 facet-mcp = "facet.mcp_server:main"
+facet-validate = "facet.validation:main"
 
 [project.urls]
 Homepage = "https://github.com/Hindbenzidi/FACET"

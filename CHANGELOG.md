@@ -1,8 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Renamed the project to FACET (Crystallographic Surface Generation Toolkit).
+- Added per-slab geometry/vacuum/minimum-distance validation reports, layer
+  symmetry classification, optional formal-charge polarity screening, and the
+  standalone `facet-validate` command.
+- Added symmetry-aware HKL reduction and space-group summaries via the optional
+  `symmetry` (`spglib`) extra.
+- Added `--thickness` minimum-thickness growth, `--stoichiometric`, and
+  `--chemical-symmetric` termination/slab filters.
+- Added conservative OUTCAR convergence diagnostics and `--require-converged`
+  for surface-energy analysis and MCP energy calculations.
+- Extended the MCP server with `validate_slab`, thickness/filter/oxidation
+  options, unique HKLs, convergence checks, and optional
+  `FACET_MCP_READ_ROOTS` sandboxing.
+- Added atomic-structure and workflow artwork to the README and expanded
+  scientific-method, limitation, and interoperability documentation.
+- Hardened `slab_run.sh` to preflight every target for a user-provided POTCAR
+  before copying templates or launching any command; added shell tests.
 
 ## 0.2.0
 

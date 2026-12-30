@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 240" role="img" aria-labelledby="title desc">
+  <title id="title">FACET workflow</title>
+  <desc id="desc">Bulk structure input flows through FACET slab generation, validation and metadata, then to VASP and surface-energy analysis.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#486581"/>
+    </marker>
+    <style>
+      .box { fill: #f7fafc; stroke: #9fb3c8; stroke-width: 1.5; }
+      .accent { fill: #e6f0ff; stroke: #3b6fb6; stroke-width: 1.5; }
+      .label { font: 600 15px system-ui, -apple-system, sans-serif; fill: #102a43; }
+      .sub { font: 12px system-ui, -apple-system, sans-serif; fill: #486581; }
+      .arrow { stroke: #486581; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect x="1" y="1" width="1118" height="238" rx="16" fill="#ffffff" stroke="#d9e2ec"/>
+  <rect class="box" x="28" y="66" width="180" height="108" rx="12"/>
+  <text class="label" x="118" y="101" text-anchor="middle">Bulk structure</text>
+  <text class="sub" x="118" y="126" text-anchor="middle">POSCAR · CONTCAR · CIF</text>
+  <text class="sub" x="118" y="148" text-anchor="middle">validated by ASE</text>
+  <path class="arrow" d="M 214 120 H 272"/>
+
+  <rect class="accent" x="280" y="48" width="230" height="144" rx="14"/>
+  <text class="label" x="395" y="84" text-anchor="middle">FACET</text>
+  <text class="sub" x="395" y="112" text-anchor="middle">layer slicing · Miller indices</text>
+  <text class="sub" x="395" y="134" text-anchor="middle">terminations · thickness</text>
+  <text class="sub" x="395" y="156" text-anchor="middle">geometry &amp; polarity checks</text>
+  <path class="arrow" d="M 516 120 H 574"/>
+
+  <rect class="box" x="582" y="56" width="218" height="128" rx="12"/>
+  <text class="label" x="691" y="90" text-anchor="middle">VASP-ready output</text>
+  <text class="sub" x="691" y="116" text-anchor="middle">POSCAR · selective dynamics</text>
+  <text class="sub" x="691" y="138" text-anchor="middle">summary.json · run_manifest.json</text>
+  <text class="sub" x="691" y="160" text-anchor="middle">surface_summary.csv</text>
+  <path class="arrow" d="M 806 120 H 864"/>
+
+  <rect class="box" x="872" y="56" width="220" height="128" rx="12"/>
+  <text class="label" x="982" y="90" text-anchor="middle">User-run VASP</text>
+  <text class="sub" x="982" y="116" text-anchor="middle">POTCAR supplied by user</text>
+  <text class="sub" x="982" y="138" text-anchor="middle">no automatic execution</text>
+  <text class="sub" x="982" y="160" text-anchor="middle">convergence diagnostics</text>
+</svg>
