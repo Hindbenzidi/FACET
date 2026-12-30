@@ -30,10 +30,12 @@ from .hkl import (
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
+        prog="facet",
         description=(
+            "FACET: Crystallographic Surface Generation Toolkit. "
             "Generate ASE slabs for Miller indices, with optional selective "
             "dynamics, families, and termination candidates."
-        )
+        ),
     )
     parser.add_argument(
         "input_path",

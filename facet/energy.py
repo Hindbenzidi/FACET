@@ -391,10 +391,12 @@ def _parse_chemical_potentials(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
+        prog="facet-energy",
         description=(
-            "Calculate surface energies from VASP OUTCAR/CONTCAR files. "
-            "Scans all subdirectories containing OUTCAR recursively."
-        )
+            "FACET surface-energy analysis. Calculate surface energies from "
+            "VASP OUTCAR/CONTCAR files. Scans all subdirectories containing "
+            "OUTCAR recursively."
+        ),
     )
     parser.add_argument(
         "base_dir",

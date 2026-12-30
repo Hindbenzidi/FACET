@@ -303,7 +303,7 @@ ruff check .
 
 Tests cover HKL parsing (including the former `2,1,1` interactive bug),
 collision-free labels, config/input validation, atomic staged output,
-overwrite protection, dry runs, termination output, CLI/wrapper behavior, and
+overwrite protection, dry runs, termination output, CLI behavior, and
 surface-energy calculations.
 
 ## Citation and license
